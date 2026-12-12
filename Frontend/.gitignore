@@ -1,0 +1,7 @@
+node_modules/
+smartbin.db
+smartbin.db-shm
+smartbin.db-wal
+*.log
+.DS_Store
+Thumbs.db
