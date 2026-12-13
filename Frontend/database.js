@@ -8,6 +8,12 @@ const db = new Database(dbPath);
 // Enable WAL mode for high concurrency and performance
 db.pragma('journal_mode = WAL');
 
+// Helper format waktu WIB (UTC+7) -> "YYYY-MM-DD HH:MM:SS"
+function formatWIB(date = new Date()) {
+  const wib = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  return wib.toISOString().replace('T', ' ').substring(0, 19);
+}
+
 // Initialize tables
 function initDb() {
   db.exec(`
@@ -25,8 +31,8 @@ function initDb() {
       hx711_calibration_factor REAL DEFAULT 420.5,
       current_weight_gram REAL DEFAULT 0.0,
       servo_angle INTEGER DEFAULT 0,
-      last_heartbeat DATETIME DEFAULT CURRENT_TIMESTAMP,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      last_heartbeat DATETIME DEFAULT (datetime('now', '+7 hours')),
+      created_at DATETIME DEFAULT (datetime('now', '+7 hours'))
     );
 
     CREATE TABLE IF NOT EXISTS transactions (
@@ -40,7 +46,7 @@ function initDb() {
       bin_level_anorganic REAL,
       is_simulated INTEGER DEFAULT 0,
       classification_confidence REAL DEFAULT 95.0,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      created_at DATETIME DEFAULT (datetime('now', '+7 hours')),
       FOREIGN KEY (device_id) REFERENCES devices(id)
     );
 
@@ -49,7 +55,7 @@ function initDb() {
       device_id TEXT,
       log_type TEXT DEFAULT 'INFO',
       message TEXT NOT NULL,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      created_at DATETIME DEFAULT (datetime('now', '+7 hours'))
     );
 
     CREATE TABLE IF NOT EXISTS app_settings (
@@ -61,9 +67,10 @@ function initDb() {
   // Ensure default device exists
   const deviceCheck = db.prepare('SELECT id FROM devices WHERE id = ?').get('ESP32-PESDEKU-01');
   if (!deviceCheck) {
+    const nowWib = formatWIB();
     db.prepare(`
-      INSERT INTO devices (id, name, location, status, wifi_rssi, ip_address, firmware_version, organic_bin_level, anorganic_bin_level, hx711_status, hx711_calibration_factor, current_weight_gram, servo_angle)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO devices (id, name, location, status, wifi_rssi, ip_address, firmware_version, organic_bin_level, anorganic_bin_level, hx711_status, hx711_calibration_factor, current_weight_gram, servo_angle, last_heartbeat, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       'ESP32-PESDEKU-01',
       'Smart Bin OB Pesdeku Unit 1',
@@ -77,7 +84,9 @@ function initDb() {
       'normal',
       420.5,
       0.0,
-      0
+      0,
+      nowWib,
+      nowWib
     );
   }
 
@@ -113,16 +122,17 @@ function seedSampleData() {
   ];
 
   const now = new Date();
-  
+
   sampleItems.forEach((item, index) => {
-    // Generate dates staggered across the last 3 days
+    // Generate dates staggered across the last 3 days (WIB)
     const timeOffsetMinutes = (sampleItems.length - index) * 115;
     const itemDate = new Date(now.getTime() - timeOffsetMinutes * 60 * 1000);
-    const dateStr = itemDate.toISOString().replace('T', ' ').substring(0, 19);
-    
-    const txId = `TRX-${itemDate.getFullYear()}${String(itemDate.getMonth() + 1).padStart(2, '0')}${String(itemDate.getDate()).padStart(2, '0')}-${String(index + 1).padStart(3, '0')}`;
+    const dateStr = formatWIB(itemDate);
+
+    const txDateCode = `${dateStr.slice(0, 4)}${dateStr.slice(5, 7)}${dateStr.slice(8, 10)}`;
+    const txId = `TRX-${txDateCode}-${String(index + 1).padStart(3, '0')}`;
     const weightKg = parseFloat((item.weight / 1000).toFixed(3));
-    
+
     insertTx.run(
       txId,
       'ESP32-PESDEKU-01',
@@ -141,15 +151,14 @@ function seedSampleData() {
   // Log initial seeding
   db.prepare(`
     INSERT INTO device_logs (device_id, log_type, message, created_at)
-    VALUES (?, ?, ?, datetime('now'))
-  `).run('ESP32-PESDEKU-01', 'INFO', 'Sistem SMART BIN OB PESDEKU diinisialisasi dengan data penimbangan awal');
+    VALUES (?, ?, ?, ?)
+  `).run('ESP32-PESDEKU-01', 'INFO', 'Sistem SMART BIN OB PESDEKU diinisialisasi dengan data penimbangan awal', formatWIB());
 }
 
 // Queries
 function getDashboardStats(filterSource = 'all') {
   let sourceFilterSql = '';
-  const params = [];
-  
+
   if (filterSource === 'real') {
     sourceFilterSql = 'WHERE is_simulated = 0';
   } else if (filterSource === 'simulated') {
@@ -173,7 +182,7 @@ function getDashboardStats(filterSource = 'all') {
   const realCount = db.prepare('SELECT COUNT(*) as count FROM transactions WHERE is_simulated = 0').get().count;
   const simCount = db.prepare('SELECT COUNT(*) as count FROM transactions WHERE is_simulated = 1').get().count;
 
-  // Daily trend last 7 days
+  // Daily trend last 7 days (WIB)
   const dailyTrends = db.prepare(`
     SELECT 
       DATE(created_at) as date,
@@ -182,7 +191,7 @@ function getDashboardStats(filterSource = 'all') {
       COALESCE(SUM(weight_kg), 0) as total_kg,
       COUNT(*) as count
     FROM transactions
-    ${sourceFilterSql ? sourceFilterSql + ' AND' : 'WHERE'} created_at >= date('now', '-7 days')
+    ${sourceFilterSql ? sourceFilterSql + ' AND' : 'WHERE'} created_at >= date('now', '+7 hours', '-7 days')
     GROUP BY DATE(created_at)
     ORDER BY date ASC
   `).all();
@@ -281,11 +290,10 @@ function getTransactionsFiltered(filters = {}) {
 }
 
 function recordTransaction(data) {
-  const now = new Date();
-  const dateStr = now.toISOString().replace('T', ' ').substring(0, 19);
-  
-  // Generate transaction ID
-  const todayPrefix = `TRX-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+  const dateStr = formatWIB();
+
+  // Generate transaction ID berdasarkan tanggal WIB
+  const todayPrefix = `TRX-${dateStr.slice(0, 4)}${dateStr.slice(5, 7)}${dateStr.slice(8, 10)}`;
   const todayCount = db.prepare(`
     SELECT COUNT(*) as count FROM transactions WHERE id LIKE ?
   `).get(`${todayPrefix}%`).count;
@@ -345,18 +353,19 @@ function recordTransaction(data) {
         anorganic_bin_level = ?,
         current_weight_gram = ?,
         servo_angle = ?,
-        last_heartbeat = CURRENT_TIMESTAMP,
+        last_heartbeat = ?,
         status = 'online'
     WHERE id = ?
-  `).run(orgLevel, anorgLevel, weightGram, servoAngle, deviceId);
+  `).run(orgLevel, anorgLevel, weightGram, servoAngle, dateStr, deviceId);
 
   // Insert log
   db.prepare(`
-    INSERT INTO device_logs (device_id, log_type, message)
-    VALUES (?, 'WEIGH', ?)
+    INSERT INTO device_logs (device_id, log_type, message, created_at)
+    VALUES (?, 'WEIGH', ?, ?)
   `).run(
-    deviceId, 
-    `Penimbangan berhasil: [${category}] ${itemName} - ${weightGram}g (${weightKg}kg) [${isSimulated ? 'SIMULASI' : 'REAL ESP32'}]`
+    deviceId,
+    `Penimbangan berhasil: [${category}] ${itemName} - ${weightGram}g (${weightKg}kg) [${isSimulated ? 'SIMULASI' : 'REAL ESP32'}]`,
+    dateStr
   );
 
   return {
@@ -420,7 +429,8 @@ function updateDeviceStatus(deviceId, payload) {
     params.push(payload.servo_angle);
   }
 
-  fields.push('last_heartbeat = CURRENT_TIMESTAMP');
+  fields.push('last_heartbeat = ?');
+  params.push(formatWIB());
   params.push(deviceId);
 
   db.prepare(`UPDATE devices SET ${fields.join(', ')} WHERE id = ?`).run(...params);
@@ -429,13 +439,13 @@ function updateDeviceStatus(deviceId, payload) {
 
 function tareDevice(deviceId = 'ESP32-PESDEKU-01') {
   db.prepare(`UPDATE devices SET current_weight_gram = 0.0 WHERE id = ?`).run(deviceId);
-  db.prepare(`INSERT INTO device_logs (device_id, log_type, message) VALUES (?, 'TARE', 'Sensor Load Cell HX711 di-tare (dikalibrasi ke 0 gram)')`).run(deviceId);
+  db.prepare(`INSERT INTO device_logs (device_id, log_type, message, created_at) VALUES (?, 'TARE', 'Sensor Load Cell HX711 di-tare (dikalibrasi ke 0 gram)', ?)`).run(deviceId, formatWIB());
   return { success: true, message: 'Load Cell berhasil di-tare ke 0 gram' };
 }
 
 function emptyBins(deviceId = 'ESP32-PESDEKU-01') {
   db.prepare(`UPDATE devices SET organic_bin_level = 0.0, anorganic_bin_level = 0.0 WHERE id = ?`).run(deviceId);
-  db.prepare(`INSERT INTO device_logs (device_id, log_type, message) VALUES (?, 'INFO', 'Kapasitas tempat sampah dikosongkan (Organik: 0%, Anorganik: 0%)')`).run(deviceId);
+  db.prepare(`INSERT INTO device_logs (device_id, log_type, message, created_at) VALUES (?, 'INFO', 'Kapasitas tempat sampah dikosongkan (Organik: 0%, Anorganik: 0%)', ?)`).run(deviceId, formatWIB());
   return { success: true, message: 'Kapasitas tempat sampah Organik & Anorganik berhasil dikosongkan' };
 }
 
@@ -446,11 +456,11 @@ function getDeviceLogs(limit = 20) {
 function clearData(type = 'simulated') {
   if (type === 'simulated') {
     db.prepare('DELETE FROM transactions WHERE is_simulated = 1').run();
-    db.prepare(`INSERT INTO device_logs (device_id, log_type, message) VALUES ('ESP32-PESDEKU-01', 'WARN', 'Data penimbangan simulasi dihapus oleh pengguna')`).run();
+    db.prepare(`INSERT INTO device_logs (device_id, log_type, message, created_at) VALUES ('ESP32-PESDEKU-01', 'WARN', 'Data penimbangan simulasi dihapus oleh pengguna', ?)`).run(formatWIB());
     return { success: true, message: 'Data simulasi berhasil dibersihkan' };
   } else if (type === 'all') {
     db.prepare('DELETE FROM transactions').run();
-    db.prepare(`INSERT INTO device_logs (device_id, log_type, message) VALUES ('ESP32-PESDEKU-01', 'WARN', 'Semua riwayat penimbangan dibersihkan')`).run();
+    db.prepare(`INSERT INTO device_logs (device_id, log_type, message, created_at) VALUES ('ESP32-PESDEKU-01', 'WARN', 'Semua riwayat penimbangan dibersihkan', ?)`).run(formatWIB());
     return { success: true, message: 'Semua data riwayat berhasil dibersihkan' };
   }
 }
@@ -458,7 +468,7 @@ function clearData(type = 'simulated') {
 function resetDemoData() {
   db.prepare('DELETE FROM transactions').run();
   seedSampleData();
-  db.prepare(`UPDATE devices SET organic_bin_level = 38.0, anorganic_bin_level = 52.5, current_weight_gram = 0.0, servo_angle = 0 WHERE id = 'ESP32-PESDEKU-01'`).run();
+  db.prepare(`UPDATE devices SET organic_bin_level = 38.0, anorganic_bin_level = 52.5, current_weight_gram = 0.0, servo_angle = 0, last_heartbeat = ? WHERE id = 'ESP32-PESDEKU-01'`).run(formatWIB());
   return { success: true, message: 'Database berhasil di-reset dengan data demo komprehensif' };
 }
 

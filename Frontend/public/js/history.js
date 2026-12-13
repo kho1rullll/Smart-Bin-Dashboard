@@ -63,22 +63,23 @@ const HistoryModule = {
       datePreset.addEventListener('change', (e) => {
         const val = e.target.value;
         const now = new Date();
+        const toWibDate = (d) => new Date(d.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const customDateWrap = document.getElementById('history-custom-dates');
 
         if (val === 'today') {
-          const todayStr = now.toISOString().slice(0, 10);
+          const todayStr = toWibDate(now);
           this.filters.startDate = todayStr;
           this.filters.endDate = todayStr;
           if (customDateWrap) customDateWrap.classList.add('hidden');
         } else if (val === '7days') {
-          const past7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+          const past7 = toWibDate(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000));
           this.filters.startDate = past7;
-          this.filters.endDate = now.toISOString().slice(0, 10);
+          this.filters.endDate = toWibDate(now);
           if (customDateWrap) customDateWrap.classList.add('hidden');
         } else if (val === '30days') {
-          const past30 = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+          const past30 = toWibDate(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
           this.filters.startDate = past30;
-          this.filters.endDate = now.toISOString().slice(0, 10);
+          this.filters.endDate = toWibDate(now);
           if (customDateWrap) customDateWrap.classList.add('hidden');
         } else if (val === 'custom') {
           if (customDateWrap) customDateWrap.classList.remove('hidden');

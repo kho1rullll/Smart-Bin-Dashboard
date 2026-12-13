@@ -7,7 +7,7 @@ import tensorflow as tf
 # ================= KONFIGURASI =================
 SERIAL_PORT    = "COM7"     # Samakan dengan port ESP32 di Arduino IDE
 BAUD_RATE      = 115200
-CAM_INDEX      = 1          # 1 = Webcam USB eksternal, ubah ke 0 jika memakai kamera bawaan laptop
+CAM_INDEX      = 0          # 1 = Webcam USB eksternal, ubah ke 0 jika memakai kamera bawaan laptop
 
 MODEL_PATH     = "model_unquant.tflite"
 LABELS_PATH    = "labels.txt"
