@@ -62,6 +62,17 @@ function initDb() {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS device_network_config (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ssid TEXT NOT NULL,
+      password TEXT DEFAULT '',
+      server_url TEXT,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'applied', 'failed')),
+      status_message TEXT,
+      created_at DATETIME DEFAULT (datetime('now', '+7 hours')),
+      applied_at DATETIME
+    );
   `);
 
   // Ensure default device exists
@@ -472,6 +483,111 @@ function resetDemoData() {
   return { success: true, message: 'Database berhasil di-reset dengan data demo komprehensif' };
 }
 
+function sanitizeNetworkConfig(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    ssid: row.ssid,
+    has_password: Boolean(row.password && row.password.length > 0),
+    server_url: row.server_url || null,
+    status: row.status,
+    status_message: row.status_message || null,
+    created_at: row.created_at,
+    applied_at: row.applied_at || null
+  };
+}
+
+function getLatestNetworkConfig() {
+  const row = db.prepare(`
+    SELECT id, ssid, password, server_url, status, status_message, created_at, applied_at
+    FROM device_network_config
+    ORDER BY id DESC
+    LIMIT 1
+  `).get();
+  return sanitizeNetworkConfig(row);
+}
+
+function queueNetworkConfig({ ssid, password = '', server_url = null }) {
+  const nowWib = formatWIB();
+  const cleanUrl = server_url ? String(server_url).trim().replace(/\/+$/, '') : null;
+
+  const insertTx = db.transaction(() => {
+    db.prepare(`
+      UPDATE device_network_config
+      SET status = 'failed',
+          status_message = 'Digantikan oleh konfigurasi baru',
+          applied_at = ?
+      WHERE status = 'pending'
+    `).run(nowWib);
+
+    const info = db.prepare(`
+      INSERT INTO device_network_config (ssid, password, server_url, status, status_message, created_at, applied_at)
+      VALUES (?, ?, ?, 'pending', 'Menunggu sinkronisasi dari ESP32', ?, NULL)
+    `).run(ssid, password, cleanUrl, nowWib);
+
+    db.prepare(`
+      INSERT INTO device_logs (device_id, log_type, message, created_at)
+      VALUES ('ESP32-PESDEKU-01', 'INFO', ?, ?)
+    `).run(
+      `Konfigurasi jaringan baru dijadwalkan untuk SSID "${ssid}"${cleanUrl ? ` (Server: ${cleanUrl})` : ''}`,
+      nowWib
+    );
+
+    return db.prepare(`
+      SELECT id, ssid, password, server_url, status, status_message, created_at, applied_at
+      FROM device_network_config
+      WHERE id = ?
+    `).get(info.lastInsertRowid);
+  });
+
+  return sanitizeNetworkConfig(insertTx());
+}
+
+function getPendingDeviceConfig() {
+  return db.prepare(`
+    SELECT id, ssid, password, server_url
+    FROM device_network_config
+    WHERE status = 'pending'
+    ORDER BY id DESC
+    LIMIT 1
+  `).get() || null;
+}
+
+function ackDeviceConfig({ id, status, message = null }) {
+  const nowWib = formatWIB();
+  const existing = db.prepare('SELECT id, ssid FROM device_network_config WHERE id = ?').get(id);
+  if (!existing) return null;
+
+  const finalMessage = message
+    ? String(message).trim()
+    : (status === 'applied' ? 'Konfigurasi berhasil diterapkan di ESP32' : 'ESP32 gagal menerapkan konfigurasi');
+
+  db.prepare(`
+    UPDATE device_network_config
+    SET status = ?,
+        status_message = ?,
+        applied_at = ?
+    WHERE id = ?
+  `).run(status, finalMessage, nowWib, id);
+
+  db.prepare(`
+    INSERT INTO device_logs (device_id, log_type, message, created_at)
+    VALUES ('ESP32-PESDEKU-01', ?, ?, ?)
+  `).run(
+    status === 'applied' ? 'INFO' : 'WARN',
+    `Sinkronisasi Wi-Fi #${id} (${existing.ssid}) -> ${status.toUpperCase()}: ${finalMessage}`,
+    nowWib
+  );
+
+  const updated = db.prepare(`
+    SELECT id, ssid, password, server_url, status, status_message, created_at, applied_at
+    FROM device_network_config
+    WHERE id = ?
+  `).get(id);
+
+  return sanitizeNetworkConfig(updated);
+}
+
 // Initialize on module load
 initDb();
 
@@ -488,5 +604,9 @@ module.exports = {
   emptyBins,
   getDeviceLogs,
   clearData,
-  resetDemoData
+  resetDemoData,
+  getLatestNetworkConfig,
+  queueNetworkConfig,
+  getPendingDeviceConfig,
+  ackDeviceConfig
 };

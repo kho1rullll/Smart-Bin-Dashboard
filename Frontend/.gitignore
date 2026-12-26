@@ -2,6 +2,7 @@ node_modules/
 smartbin.db
 smartbin.db-shm
 smartbin.db-wal
+.env
 *.log
 .DS_Store
 Thumbs.db

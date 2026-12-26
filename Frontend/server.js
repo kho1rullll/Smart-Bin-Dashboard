@@ -1,6 +1,8 @@
+const path = require('path');
+const crypto = require('crypto');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const http = require('http');
-const path = require('path');
 const cors = require('cors');
 const { WebSocketServer } = require('ws');
 const db = require('./database');
@@ -10,6 +12,22 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
 const PORT = process.env.PORT || 3000;
+const DEVICE_API_KEY = process.env.DEVICE_API_KEY || 'smartbin-dev-key-2026';
+
+// Autentikasi shared secret khusus endpoint perangkat ESP32
+function requireDeviceKey(req, res, next) {
+  const providedKey = req.get('X-Device-Key') || '';
+  const expectedBuf = Buffer.from(DEVICE_API_KEY, 'utf8');
+  const providedBuf = Buffer.from(providedKey, 'utf8');
+
+  if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+    return res.status(401).json({
+      success: false,
+      error: 'Akses ditolak: header X-Device-Key tidak valid atau tidak disertakan.'
+    });
+  }
+  next();
+}
 
 // Middleware
 app.use(cors());
@@ -401,6 +419,153 @@ app.get('/api/export/json', (req, res) => {
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// 15. Get Latest Wi-Fi & Server Configuration (Dashboard UI - tanpa password mentah)
+app.get('/api/wifi-config', (req, res) => {
+  try {
+    const config = db.getLatestNetworkConfig();
+    res.json({ success: true, config });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 16. Save New Wi-Fi & Server Configuration (Dashboard UI -> antrean pending)
+app.post('/api/wifi-config', (req, res) => {
+  try {
+    const { ssid, password, server_url } = req.body || {};
+
+    if (typeof ssid !== 'string' || ssid.trim().length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Nama Wi-Fi (SSID) wajib diisi dan tidak boleh kosong.'
+      });
+    }
+
+    const cleanSsid = ssid.trim();
+    if (Buffer.byteLength(cleanSsid, 'utf8') > 32) {
+      return res.status(400).json({
+        success: false,
+        error: 'SSID terlalu panjang (maksimal 32 byte).'
+      });
+    }
+
+    const cleanPassword = password === undefined || password === null ? '' : String(password);
+    if (cleanPassword.length > 64) {
+      return res.status(400).json({
+        success: false,
+        error: 'Password Wi-Fi terlalu panjang (maksimal 64 karakter).'
+      });
+    }
+
+    let cleanServerUrl = null;
+    if (server_url !== undefined && server_url !== null && String(server_url).trim() !== '') {
+      const candidate = String(server_url).trim().replace(/\/+$/, '');
+      try {
+        const parsed = new URL(candidate);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return res.status(400).json({
+            success: false,
+            error: 'Server URL harus menggunakan protokol http:// atau https://.'
+          });
+        }
+        cleanServerUrl = candidate;
+      } catch (e) {
+        return res.status(400).json({
+          success: false,
+          error: 'Format Server URL tidak valid. Contoh: https://smartbin.domain.com'
+        });
+      }
+    }
+
+    const config = db.queueNetworkConfig({
+      ssid: cleanSsid,
+      password: cleanPassword,
+      server_url: cleanServerUrl
+    });
+
+    broadcast({
+      type: 'WIFI_CONFIG_UPDATED',
+      config
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Konfigurasi Wi-Fi berhasil disimpan dan menunggu sinkronisasi ESP32.',
+      config
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 17. Polling Device Network Config (Khusus ESP32 - wajib header X-Device-Key)
+app.get('/api/device-config', requireDeviceKey, (req, res) => {
+  try {
+    const pending = db.getPendingDeviceConfig();
+    if (!pending) {
+      return res.json({ has_update: false });
+    }
+
+    res.json({
+      has_update: true,
+      id: pending.id,
+      ssid: pending.ssid,
+      password: pending.password || '',
+      server_url: pending.server_url || ''
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 18. Acknowledge Device Network Config (Khusus ESP32 - wajib header X-Device-Key)
+app.post('/api/device-config/ack', requireDeviceKey, (req, res) => {
+  try {
+    const { id, status, message } = req.body || {};
+    const configId = parseInt(id, 10);
+
+    if (!Number.isInteger(configId) || configId <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Parameter `id` wajib berupa bilangan bulat positif.'
+      });
+    }
+
+    if (status !== 'applied' && status !== 'failed') {
+      return res.status(400).json({
+        success: false,
+        error: 'Parameter `status` hanya boleh bernilai "applied" atau "failed".'
+      });
+    }
+
+    const updated = db.ackDeviceConfig({
+      id: configId,
+      status,
+      message: message ? String(message) : null
+    });
+
+    if (!updated) {
+      return res.status(404).json({
+        success: false,
+        error: `Konfigurasi dengan id ${configId} tidak ditemukan.`
+      });
+    }
+
+    broadcast({
+      type: 'WIFI_CONFIG_UPDATED',
+      config: updated
+    });
+
+    res.json({
+      success: true,
+      message: `Status konfigurasi #${configId} diperbarui menjadi "${status}".`,
+      config: updated
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

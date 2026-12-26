@@ -83,6 +83,9 @@
         <a href="#api-docs" data-tab="api-docs" class="nav-link flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-semibold text-sm text-slate-600 hover:bg-emerald-50">
           <i data-lucide="code-2" class="w-4 h-4"></i> Integrasi & API
         </a>
+        <a href="#wifi-settings" data-tab="wifi-settings" class="nav-link flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-semibold text-sm text-slate-600 hover:bg-emerald-50">
+          <i data-lucide="wifi" class="w-4 h-4"></i> Pengaturan Wi-Fi
+        </a>
         <a href="#settings" data-tab="settings" class="nav-link flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-semibold text-sm text-slate-600 hover:bg-emerald-50">
           <i data-lucide="settings" class="w-4 h-4"></i> Pengaturan
         </a>
@@ -135,6 +138,10 @@
 
         <a href="#api-docs" data-tab="api-docs" class="nav-link flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-semibold text-sm text-slate-600 hover:bg-emerald-50 hover:text-emerald-900 transition">
           <i data-lucide="code-2" class="w-4 h-4"></i> API ESP32
+        </a>
+
+        <a href="#wifi-settings" data-tab="wifi-settings" class="nav-link flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-semibold text-sm text-slate-600 hover:bg-emerald-50 hover:text-emerald-900 transition">
+          <i data-lucide="wifi" class="w-4 h-4"></i> Pengaturan Wi-Fi
         </a>
 
         <a href="#settings" data-tab="settings" class="nav-link flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-semibold text-sm text-slate-600 hover:bg-emerald-50 hover:text-emerald-900 transition">
@@ -1459,6 +1466,210 @@
 
       </div>
 
+      <!-- ========================================== -->
+      <!-- VIEW 8: PENGATURAN WI-FI & SERVER DINAMIS  -->
+      <!-- ========================================== -->
+      <div id="view-wifi-settings" class="app-view hidden space-y-6">
+
+        <!-- Header -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-extrabold text-forest-800 flex items-center gap-2">
+              <i data-lucide="wifi" class="w-6 h-6 text-emerald-600"></i>
+              Pengaturan Wi-Fi &amp; Server
+            </h2>
+            <p class="text-xs text-slate-500 mt-1">
+              Kirim kredensial Wi-Fi dan alamat server baru ke ESP32 dari jarak jauh tanpa perlu flash ulang lewat Arduino IDE.
+            </p>
+          </div>
+          <button id="btn-refresh-wifi-config" type="button" class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center gap-2 shadow-sm transition self-start sm:self-auto">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            Muat Ulang Status
+          </button>
+        </div>
+
+        <!-- Kartu Status Konfigurasi Terakhir -->
+        <div class="glass-panel p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+              <i data-lucide="activity" class="w-4 h-4 text-emerald-600"></i>
+              Status Konfigurasi Terakhir
+            </h3>
+            <span id="wifi-status-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200 w-fit">
+              <i data-lucide="clock" class="w-3.5 h-3.5"></i>
+              Belum Ada Konfigurasi
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+              <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">SSID Terakhir</span>
+              <p id="wifi-status-ssid" class="text-sm font-bold text-slate-800 font-mono mt-1 break-all">-</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+              <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Password</span>
+              <p id="wifi-status-password" class="text-sm font-semibold text-slate-700 mt-1">-</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+              <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Server URL</span>
+              <p id="wifi-status-server-url" class="text-xs font-bold text-slate-800 font-mono mt-1 break-all">-</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+              <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Pembaruan Terakhir</span>
+              <p id="wifi-status-updated-at" class="text-xs font-bold text-slate-800 font-mono mt-1">-</p>
+            </div>
+          </div>
+
+          <div id="wifi-status-message-box" class="hidden text-xs px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 flex items-start gap-2">
+            <i data-lucide="message-square-text" class="w-4 h-4 text-slate-400 shrink-0 mt-0.5"></i>
+            <div>
+              <span class="font-bold text-slate-700">Catatan:</span>
+              <span id="wifi-status-message" class="ml-1">-</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Grid Form + Info Bantuan -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+          <!-- Form Ubah Wi-Fi & Server -->
+          <div class="lg:col-span-2 glass-panel p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="pb-3 mb-4 border-b border-slate-100">
+              <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+                <i data-lucide="send" class="w-4 h-4 text-emerald-600"></i>
+                Ubah Wi-Fi &amp; Server
+              </h3>
+            </div>
+
+            <!-- Inline Feedback Alert -->
+            <div id="wifi-form-feedback" class="hidden mb-4 p-3 rounded-xl text-xs font-semibold border flex items-start gap-2"></div>
+
+            <form id="wifi-config-form" class="space-y-4" novalidate>
+              <div>
+                <label for="wifi-input-ssid" class="block text-xs font-bold text-slate-700 mb-1">
+                  Nama Wi-Fi (SSID) <span class="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  id="wifi-input-ssid"
+                  name="ssid"
+                  required
+                  maxlength="32"
+                  autocomplete="off"
+                  placeholder="Contoh: WiFi-Lab-IoT"
+                  class="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition"
+                >
+              </div>
+
+              <div>
+                <label for="wifi-input-password" class="block text-xs font-bold text-slate-700 mb-1">
+                  Password Wi-Fi
+                </label>
+                <div class="relative">
+                  <input
+                    type="password"
+                    id="wifi-input-password"
+                    name="password"
+                    maxlength="64"
+                    autocomplete="new-password"
+                    placeholder="Kosongkan jika menggunakan Open Wi-Fi"
+                    class="w-full pl-3.5 pr-10 py-2.5 text-xs rounded-xl border border-slate-200 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition"
+                  >
+                  <button
+                    type="button"
+                    id="btn-toggle-wifi-password"
+                    aria-label="Tampilkan atau sembunyikan password"
+                    title="Lihat / Sembunyikan Password"
+                    class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-700 transition"
+                  >
+                    <i data-lucide="eye" class="w-4 h-4"></i>
+                  </button>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-1">
+                  Password tidak pernah ditampilkan kembali di dashboard demi keamanan.
+                </p>
+              </div>
+
+              <div>
+                <label for="wifi-input-server-url" class="block text-xs font-bold text-slate-700 mb-1">
+                  Server URL <span class="text-slate-400 font-normal">(Opsional)</span>
+                </label>
+                <input
+                  type="url"
+                  id="wifi-input-server-url"
+                  name="server_url"
+                  autocomplete="off"
+                  placeholder="https://smartbin.domain.com"
+                  class="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition"
+                >
+                <p class="text-[11px] text-slate-500 mt-1">
+                  Jika dikosongkan, perangkat akan mempertahankan Server URL yang sudah tersimpan di ESP32.
+                </p>
+              </div>
+
+              <div class="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <span class="text-[11px] text-slate-400 flex items-center gap-1.5">
+                  <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-600"></i>
+                  Endpoint perangkat diamankan dengan header <code class="font-mono bg-slate-100 px-1 rounded text-slate-600">X-Device-Key</code>
+                </span>
+                <button
+                  type="submit"
+                  id="btn-submit-wifi-config"
+                  class="px-5 py-2.5 rounded-xl bg-forest-800 hover:bg-forest-900 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-xs shadow-sm flex items-center justify-center gap-2 transition shrink-0"
+                >
+                  <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                  <span>Simpan &amp; Kirim ke Perangkat</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Info Bantuan Singkat (Fallback Captive Portal) -->
+          <div class="space-y-4">
+            <div class="glass-panel p-5 rounded-2xl border border-amber-200 bg-amber-50/70 shadow-sm space-y-3">
+              <div class="flex items-start gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <i data-lucide="life-buoy" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h4 class="font-bold text-amber-900 text-xs uppercase tracking-wider">Mode Cadangan Offline</h4>
+                  <p class="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
+                    Jika Smart Bin sudah dipindah ke lokasi baru dan sedang <b>offline</b>:
+                  </p>
+                </div>
+              </div>
+
+              <ol class="text-xs text-amber-900 space-y-2.5 list-decimal list-inside leading-relaxed">
+                <li>
+                  Sambungkan HP atau laptop ke hotspot Wi-Fi Captive Portal
+                  <code class="font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-amber-200 text-amber-900">SmartBin-Setup</code>.
+                </li>
+                <li>
+                  Jika hotspot tidak muncul otomatis, tahan tombol
+                  <code class="font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-amber-200 text-amber-900">BOOT</code>
+                  pada papan ESP32 selama <b>5 detik</b> saat perangkat menyala.
+                </li>
+                <li>
+                  Masukkan SSID, Password, dan Server URL baru di halaman portal yang terbuka, lalu klik <b>Save</b>. Perangkat akan menyimpan ke NVS dan restart otomatis.
+                </li>
+              </ol>
+            </div>
+
+            <div class="glass-panel p-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 space-y-2">
+              <div class="flex items-center gap-2 text-emerald-900 font-bold text-xs">
+                <i data-lucide="info" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+                Cara Kerja Sinkronisasi
+              </div>
+              <p class="text-[11px] text-emerald-800 leading-relaxed">
+                Saat ESP32 masih online, perangkat mengecek pembaruan setiap <b>20 detik</b>. Setelah konfigurasi tersimpan ke memori NVS, ESP32 mengirim konfirmasi lalu melakukan restart otomatis.
+              </p>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
     </main>
 
     <!-- Global Footer -->
@@ -1504,6 +1715,7 @@
   <script src="js/history.js"></script>
   <script src="js/simulator.js"></script>
   <script src="js/api-docs.js"></script>
+  <script src="js/wifi-settings.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/app.js"></script>
 </body>

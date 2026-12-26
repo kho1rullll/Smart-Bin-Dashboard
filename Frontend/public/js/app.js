@@ -22,6 +22,7 @@ const App = {
     if (window.HistoryModule) HistoryModule.init();
     if (window.SimulatorModule) SimulatorModule.init();
     if (window.ApiDocsModule) ApiDocsModule.init();
+    if (window.WifiSettingsModule) WifiSettingsModule.init();
     if (window.SettingsModule) SettingsModule.init();
 
     // Check hash route
@@ -115,6 +116,8 @@ const App = {
       MonitoringModule.loadDeviceState();
     } else if (tabId === 'simulasi-3d' && window.Simulasi3DModule) {
       setTimeout(() => Simulasi3DModule.onResize(), 60);
+    } else if (tabId === 'wifi-settings' && window.WifiSettingsModule) {
+      WifiSettingsModule.loadStatus();
     }
   },
 
@@ -251,6 +254,25 @@ const App = {
         if (window.DashboardModule) DashboardModule.loadData();
         if (window.HistoryModule) HistoryModule.loadTableData();
         if (window.MonitoringModule && msg.device) MonitoringModule.updateDeviceUI(msg.device);
+        break;
+
+      case 'WIFI_CONFIG_UPDATED':
+        if (window.WifiSettingsModule && msg.config) {
+          WifiSettingsModule.renderConfig(msg.config);
+        }
+        if (msg.config && msg.config.status === 'applied') {
+          this.showToast(
+            'Wi-Fi Berhasil Diterapkan',
+            `ESP32 telah menyimpan SSID "${msg.config.ssid}" ke memori NVS.`,
+            'success'
+          );
+        } else if (msg.config && msg.config.status === 'failed' && msg.config.status_message !== 'Digantikan oleh konfigurasi baru') {
+          this.showToast(
+            'Sinkronisasi Wi-Fi Gagal',
+            msg.config.status_message || `Konfigurasi untuk "${msg.config.ssid}" gagal diterapkan.`,
+            'error'
+          );
+        }
         break;
     }
   },
